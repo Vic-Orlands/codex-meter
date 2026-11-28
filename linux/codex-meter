@@ -18,8 +18,8 @@ try:
     from gi.repository import Gdk, GLib, Gtk, Pango
 except (ImportError, ValueError) as error:
     print(
-        "codex-meter: install python3-gi, gir1.2-gtk-3.0, and "
-        "gir1.2-ayatanaappindicator3-0.1.", file=sys.stderr,
+        "codex-meter: install python3-gi, gir1.2-gtk-3.0, and gir1.2-ayatanaappindicator3-0.1.",
+        file=sys.stderr,
     )
     raise SystemExit(1) from error
 
@@ -71,14 +71,10 @@ class ActivityGrid(Gtk.DrawingArea):
         self.connect("draw", self._draw)
 
     def update(self, buckets):
-        values = {
-            item.get("startDate", "")[:10]: number(item.get("tokens"))
-            for item in buckets
-        }
+        values = {item.get("startDate", "")[:10]: number(item.get("tokens")) for item in buckets}
         today = datetime.now().date()
         self.values = [
-            values.get((today - timedelta(days=111 - index)).isoformat(), 0)
-            for index in range(112)
+            values.get((today - timedelta(days=111 - index)).isoformat(), 0) for index in range(112)
         ]
         self.queue_draw()
 
@@ -90,8 +86,7 @@ class ActivityGrid(Gtk.DrawingArea):
             column, row = divmod(index, 7)
             intensity = value / maximum if maximum else 0
             color = (
-                (0.22, 0.78, 0.67, 0.30 + intensity * 0.70)
-                if value else (0.32, 0.32, 0.34, 0.45)
+                (0.22, 0.78, 0.67, 0.30 + intensity * 0.70) if value else (0.32, 0.32, 0.34, 0.45)
             )
             context.set_source_rgba(*color)
             context.rectangle(column * (cell + gap), row * 11, cell, 8)
@@ -309,21 +304,22 @@ class MeterWindow(Gtk.Window):
         usage = data.get("usage") or {}
         self.codex_name.set_text(profile["name"])
         self.codex_email.set_text(account.get("email") or "Waiting for account details")
-        self.codex_plan.set_text(
-            (account.get("planType") or limits.get("planType") or "").upper()
-        )
+        self.codex_plan.set_text((account.get("planType") or limits.get("planType") or "").upper())
         self.codex_error.set_text("")
         for rail, window in (
             (self.primary, limits.get("primary")),
             (self.secondary, limits.get("secondary")),
         ):
-            rail.update(None if not window else number(window.get("usedPercent")), reset_text(window))
+            rail.update(
+                None if not window else number(window.get("usedPercent")), reset_text(window)
+            )
         credits = limits.get("credits") or {}
         credit_text = (
-            "Unlimited" if credits.get("unlimited")
-            else str(credits.get("balance") or (
-                "Available" if credits.get("hasCredits") else "None"
-            ))
+            "Unlimited"
+            if credits.get("unlimited")
+            else str(
+                credits.get("balance") or ("Available" if credits.get("hasCredits") else "None")
+            )
         )
         self.credits.set_text(credit_text)
         self.lifetime.set_text(compact(usage.get("lifetimeTokens")))
@@ -349,9 +345,7 @@ class MeterWindow(Gtk.Window):
 
     def update_cursor(self, data):
         self.cursor_email.set_text(data.get("email") or "Cursor account")
-        self.cursor_plan.set_text(
-            (data.get("membershipType") or "").replace("_", " ").upper()
-        )
+        self.cursor_plan.set_text((data.get("membershipType") or "").replace("_", " ").upper())
         self.cursor_error.set_text("")
         self.auto_rail.update(data.get("autoPercentUsed"))
         self.models_rail.update(data.get("apiPercentUsed"))
@@ -407,9 +401,7 @@ class CodexMeterApplication:
     def show(self, *_args):
         self.window.show_all()
         profile = self.selected_profile()
-        self.window.use_account.set_visible(
-            bool(profile and profile["id"] != self.store.active_id)
-        )
+        self.window.use_account.set_visible(bool(profile and profile["id"] != self.store.active_id))
         self.window.present()
 
     def selected_profile(self):
@@ -420,13 +412,12 @@ class CodexMeterApplication:
         profile = self.selected_profile()
         if profile and self.selected_id in self.snapshots:
             self.window.update_codex(
-                profile, self.snapshots[self.selected_id],
+                profile,
+                self.snapshots[self.selected_id],
                 self.selected_id == self.store.active_id,
             )
         elif profile:
-            self.window.show_codex_loading(
-                profile, self.selected_id == self.store.active_id
-            )
+            self.window.show_codex_loading(profile, self.selected_id == self.store.active_id)
         self.refresh(provider="codex")
 
     def refresh(self, provider=None):
@@ -464,28 +455,20 @@ class CodexMeterApplication:
         else:
             if profile["id"] != self.selected_id:
                 return False
-            self.window.update_codex(
-                profile, data, profile["id"] == self.store.active_id
-            )
+            self.window.update_codex(profile, data, profile["id"] == self.store.active_id)
             if profile["id"] == self.store.active_id:
                 primary = remaining((data.get("rateLimits") or {}).get("primary"))
                 self.summary_item.set_label(
-                    f"Codex Meter · {primary}% remaining"
-                    if primary is not None else "Codex Meter"
+                    f"Codex Meter · {primary}% remaining" if primary is not None else "Codex Meter"
                 )
-                self.indicator.set_label(
-                    f" {primary}%" if primary is not None else "", " 100%"
-                )
+                self.indicator.set_label(f" {primary}%" if primary is not None else "", " 100%")
         return False
 
     def _error(self, provider, message, generation):
         if generation != self.fetch_generation[provider]:
             return False
         self.window.updated.set_text("Refresh failed")
-        target = (
-            self.window.cursor_error if provider == "cursor"
-            else self.window.codex_error
-        )
+        target = self.window.cursor_error if provider == "cursor" else self.window.codex_error
         target.set_text(codex_error_message(message) if provider == "codex" else message)
         return False
 
@@ -548,9 +531,7 @@ class CodexMeterApplication:
             cached = self.snapshots.get(profile["id"])
             if cached:
                 self.window.update_codex(profile, cached, True)
-            self.window.updated.set_text(
-                "Account switched · restarting Codex…"
-            )
+            self.window.updated.set_text("Account switched · restarting Codex…")
             self.refresh(provider="codex")
             threading.Thread(target=self._restart_codex, daemon=True).start()
         except Exception as error:
@@ -577,9 +558,7 @@ class CodexMeterApplication:
         if not profile:
             return
         dialog = Gtk.Dialog(title="Rename account", transient_for=self.window, modal=True)
-        dialog.add_buttons(
-            "Cancel", Gtk.ResponseType.CANCEL, "Rename", Gtk.ResponseType.OK
-        )
+        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Rename", Gtk.ResponseType.OK)
         entry = Gtk.Entry(text=profile["name"])
         entry.set_activates_default(True)
         dialog.get_content_area().pack_start(entry, True, True, 14)
@@ -619,9 +598,8 @@ class CodexMeterApplication:
             self.window.codex_error.set_text(f"Could not remove account: {error}")
             return
         self.snapshots.pop(removed_id, None)
-        self.selected_id = (
-            self.store.active_id
-            or (self.store.profiles[0]["id"] if self.store.profiles else None)
+        self.selected_id = self.store.active_id or (
+            self.store.profiles[0]["id"] if self.store.profiles else None
         )
         self.window.load_accounts(self.store.profiles, self.selected_id)
         if self.selected_id:

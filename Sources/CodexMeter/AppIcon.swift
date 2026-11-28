@@ -20,7 +20,7 @@ struct SwitchLogo: View {
 }
 
 struct ProviderProductIcon: View {
-    enum Product { case codex, cursor }
+    enum Product { case codex, cursor, claude }
     let product: Product
     let size: CGFloat
 
@@ -50,12 +50,17 @@ private enum ProductIconCache {
         switch product {
         case .codex: return codex
         case .cursor: return cursor
+        case .claude: return claude
         }
     }
 
     private static let codex = icon(
         bundleIDs: ["com.openai.chat", "com.openai.codex"],
         paths: ["/Applications/ChatGPT.app", "/Applications/Codex.app"]
+    )
+    private static let claude = icon(
+        bundleIDs: ["com.anthropic.claudefordesktop"],
+        paths: ["/Applications/Claude.app"]
     )
     private static let cursor = icon(
         bundleIDs: ["com.todesktop.230313mzl4w4u92"],
@@ -85,6 +90,7 @@ enum AppIconRenderer {
     static func make() -> NSImage {
         let renderer = ImageRenderer(content: SwitchLogo(size: 512, color: Color.accentColor))
         renderer.scale = 2
-        return renderer.nsImage ?? NSImage(systemSymbolName: MeterSymbol.app, accessibilityDescription: "Codex Meter") ?? NSImage(size: NSSize(width: 512, height: 512))
+        return renderer.nsImage ?? NSImage(systemSymbolName: MeterSymbol.app, accessibilityDescription: "Codex Meter")
+            ?? NSImage(size: NSSize(width: 512, height: 512))
     }
 }

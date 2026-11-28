@@ -49,7 +49,8 @@ enum CodexAppServer {
         let raw = error.localizedDescription
         let lower = raw.lowercased()
         if lower.contains("error sending request") || lower.contains("failed to fetch") {
-            return "Couldn’t reach ChatGPT usage. Check your network, VPN, or HTTP proxy. GUI apps don’t inherit proxy settings from ~/.zshrc."
+            return
+                "Couldn’t reach ChatGPT usage. Check your network, VPN, or HTTP proxy. GUI apps don’t inherit proxy settings from ~/.zshrc."
         }
         return raw
     }
@@ -88,7 +89,8 @@ enum CodexAppServer {
         )
 
         guard let rawURL = response.authUrl ?? response.verificationUrl,
-              let url = URL(string: rawURL) else {
+            let url = URL(string: rawURL)
+        else {
             throw CodexMeterError.invalidResponse
         }
         openURL(url)
@@ -102,7 +104,7 @@ enum CodexAppServer {
             customPath,
             "/opt/homebrew/bin/codex",
             "/usr/local/bin/codex",
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/codex").path,
         ].compactMap { $0 }.filter { !$0.isEmpty }
         guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             return nil
@@ -114,10 +116,12 @@ enum CodexAppServer {
 enum CodexLaunchEnvironment {
     static let proxyKeys = [
         "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
-        "http_proxy", "https_proxy", "all_proxy", "no_proxy"
+        "http_proxy", "https_proxy", "all_proxy", "no_proxy",
     ]
 
-    static func make(codexHome: URL, executable: URL, processEnvironment: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+    static func make(
+        codexHome: URL, executable: URL, processEnvironment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
         var environment = processEnvironment
         merge(proxyVariables: systemProxyVariables(), into: &environment)
         environment["PATH"] = augmentedPath(environment["PATH"], executable: executable)
@@ -134,10 +138,11 @@ enum CodexLaunchEnvironment {
             "/usr/local/bin",
             home.appendingPathComponent(".local/bin").path,
             "/usr/bin",
-            "/bin"
+            "/bin",
         ]
         var parts = extras
-        for part in (existing ?? "").split(separator: ":").map(String.init) where !part.isEmpty && !parts.contains(part) {
+        for part in (existing ?? "").split(separator: ":").map(String.init) where !part.isEmpty && !parts.contains(part)
+        {
             parts.append(part)
         }
         return parts.joined(separator: ":")
@@ -153,7 +158,7 @@ enum CodexLaunchEnvironment {
             packageRoot.appendingPathComponent("node_modules/@openai/codex-darwin-arm64/vendor/\(triple)/bin/codex"),
             packageRoot.appendingPathComponent("node_modules/@openai/codex-darwin-x64/vendor/\(triple)/bin/codex"),
             packageRoot.appendingPathComponent("node_modules/@openai/codex-linux-arm64/vendor/\(triple)/bin/codex"),
-            packageRoot.appendingPathComponent("node_modules/@openai/codex-linux-x64/vendor/\(triple)/bin/codex")
+            packageRoot.appendingPathComponent("node_modules/@openai/codex-linux-x64/vendor/\(triple)/bin/codex"),
         ]
         return candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) ?? url
     }
@@ -166,9 +171,9 @@ enum CodexLaunchEnvironment {
 
     static func currentTriple() -> String {
         #if arch(arm64)
-        return "aarch64-apple-darwin"
+            return "aarch64-apple-darwin"
         #else
-        return "x86_64-apple-darwin"
+            return "x86_64-apple-darwin"
         #endif
     }
 
@@ -272,8 +277,8 @@ private final class Session {
             "id": id,
             "params": [
                 "clientInfo": ["name": "codex-meter", "title": "Codex Meter", "version": "0.1.0"],
-                "capabilities": ["experimentalApi": true]
-            ]
+                "capabilities": ["experimentalApi": true],
+            ],
         ])
         _ = try response(id: id)
         try send(["method": "initialized", "params": [:]])
@@ -284,14 +289,17 @@ private final class Session {
         try send(["method": method, "id": id, "params": params])
         let object = try response(id: id)
         guard let result = object["result"] else {
-            let message = ((object["error"] as? [String: Any])?["message"] as? String) ?? "Codex app-server request failed."
+            let message =
+                ((object["error"] as? [String: Any])?["message"] as? String) ?? "Codex app-server request failed."
             throw CodexMeterError.server(message)
         }
         let data = try JSONSerialization.data(withJSONObject: result)
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    func requestRetrying<T: Decodable>(_ method: String, params: [String: Any] = [:], as type: T.Type = T.self) throws -> T {
+    func requestRetrying<T: Decodable>(_ method: String, params: [String: Any] = [:], as type: T.Type = T.self) throws
+        -> T
+    {
         var lastError: Error?
         for attempt in 0..<2 {
             do {
@@ -361,7 +369,8 @@ private final class Session {
                     Thread.sleep(forTimeInterval: 0.05)
                     continue
                 }
-                throw CodexMeterError.server(stderrText().isEmpty ? "Codex app-server closed unexpectedly." : stderrText())
+                throw CodexMeterError.server(
+                    stderrText().isEmpty ? "Codex app-server closed unexpectedly." : stderrText())
             }
             buffered.append(chunk)
         }

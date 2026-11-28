@@ -124,7 +124,8 @@ enum LoginItemService {
     }
 
     static func standardizedPath(for url: URL) -> String {
-        let resolved = FileManager.default.fileExists(atPath: url.path)
+        let resolved =
+            FileManager.default.fileExists(atPath: url.path)
             ? url.resolvingSymlinksInPath()
             : url
         var path = resolved.standardizedFileURL.path

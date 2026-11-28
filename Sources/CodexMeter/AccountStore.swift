@@ -6,6 +6,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var profiles: [AccountProfile] = []
     @Published private(set) var snapshots: [UUID: AccountSnapshot] = [:]
     @Published private(set) var activeID: UUID?
+    @Published private(set) var isSwitchingAccount = false
+    @Published private(set) var claudeSnapshot: ClaudeSnapshot?
+    @Published private(set) var claudeError: String?
     @Published private(set) var cursorSnapshot: CursorSnapshot?
     @Published private(set) var cursorError: String?
     @Published private(set) var accountErrors: [UUID: String] = [:]
@@ -36,8 +39,12 @@ final class AccountStore: ObservableObject {
         restartsCodexDesktopOnSwitch: Bool = true
     ) {
         self.fileManager = fileManager
-        self.appSupport = appSupport ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("CodexMeter", isDirectory: true)
-        self.liveCodexHome = liveCodexHome ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
+        self.appSupport =
+            appSupport
+            ?? fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(
+                "CodexMeter", isDirectory: true)
+        self.liveCodexHome =
+            liveCodexHome ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
         self.restartsCodexDesktopOnSwitch = restartsCodexDesktopOnSwitch
         self.customCodexPath = UserDefaults.standard.string(forKey: "customCodexPath") ?? ""
         load()
@@ -49,7 +56,8 @@ final class AccountStore: ObservableObject {
         guard !hasStarted else { return }
         hasStarted = true
         do {
-            try fileManager.createDirectory(at: appSupport, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try fileManager.createDirectory(
+                at: appSupport, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             if profiles.isEmpty { try importCurrentAccount() }
             installObservers()
             refreshMenuBarUsage()
@@ -60,11 +68,13 @@ final class AccountStore: ObservableObject {
     }
 
     func refreshAll(includeCursorActivity: Bool = false) {
-        enqueueRefresh([.codex, .cursorSummary, includeCursorActivity ? .cursorActivity : []])
+        enqueueRefresh([.codex, .cursorSummary, .claude, includeCursorActivity ? .cursorActivity : []])
     }
 
-    func refreshExpandedData(showingCursor: Bool) {
-        if showingCursor {
+    func refreshExpandedData(showingCursor: Bool, showingClaude: Bool = false) {
+        if showingClaude {
+            enqueueRefresh(.claude)
+        } else if showingCursor {
             enqueueRefresh([.cursorSummary, .cursorActivity])
         } else {
             enqueueRefresh(.codex)
@@ -72,8 +82,7 @@ final class AccountStore: ObservableObject {
     }
 
     func refreshMenuBarUsage() {
-        guard activeID != nil else { return }
-        enqueueRefresh(.activeCodexRateLimits)
+        enqueueRefresh(activeID == nil ? .claude : [.activeCodexRateLimits, .claude])
     }
 
     func addAccount() {
@@ -106,22 +115,49 @@ final class AccountStore: ObservableObject {
     }
 
     func switchAccount(to profile: AccountProfile) {
-        do {
-            let liveAuth = liveCodexHome.appendingPathComponent("auth.json")
-            if let current = activeID.flatMap({ id in profiles.first(where: { $0.id == id }) }), fileManager.fileExists(atPath: liveAuth.path) {
-                try atomicCopy(from: liveAuth, to: current.homeURL.appendingPathComponent("auth.json"))
-            }
-            let selectedAuth = profile.homeURL.appendingPathComponent("auth.json")
-            guard fileManager.fileExists(atPath: selectedAuth.path) else { throw CodexMeterError.missingAuth }
-            try fileManager.createDirectory(at: liveCodexHome, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            try atomicCopy(from: selectedAuth, to: liveAuth)
-            activeID = profile.id
-            save()
-            refreshMenuBarUsage()
-            if restartsCodexDesktopOnSwitch { restartCodexDesktop() }
-        } catch {
-            alertMessage = error.localizedDescription
+        guard !isSwitchingAccount, profile.id != activeID else { return }
+        guard fileManager.fileExists(atPath: profile.homeURL.appendingPathComponent("auth.json").path) else {
+            alertMessage = CodexMeterError.missingAuth.localizedDescription
+            return
         }
+        guard restartsCodexDesktopOnSwitch else {
+            do { try activateAccount(profile) } catch { alertMessage = error.localizedDescription }
+            return
+        }
+        isSwitchingAccount = true
+        Task {
+            defer { isSwitchingAccount = false }
+            do {
+                let appURL = try await DesktopAppController.stopCodex()
+                do {
+                    try activateAccount(profile)
+                } catch {
+                    _ = try? await DesktopAppController.open(appURL)
+                    throw error
+                }
+                do { try await DesktopAppController.open(appURL) } catch {
+                    alertMessage =
+                        "The account was switched, but Codex could not be reopened: \(error.localizedDescription)"
+                }
+            } catch { alertMessage = error.localizedDescription }
+        }
+    }
+
+    private func activateAccount(_ profile: AccountProfile) throws {
+        let liveAuth = liveCodexHome.appendingPathComponent("auth.json")
+        if let current = activeID.flatMap({ id in profiles.first(where: { $0.id == id }) }),
+            fileManager.fileExists(atPath: liveAuth.path)
+        {
+            try atomicCopy(from: liveAuth, to: current.homeURL.appendingPathComponent("auth.json"))
+        }
+        let selectedAuth = profile.homeURL.appendingPathComponent("auth.json")
+        guard fileManager.fileExists(atPath: selectedAuth.path) else { throw CodexMeterError.missingAuth }
+        try fileManager.createDirectory(
+            at: liveCodexHome, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try atomicCopy(from: selectedAuth, to: liveAuth)
+        activeID = profile.id
+        save()
+        refreshMenuBarUsage()
     }
 
     func rename(_ profile: AccountProfile, to name: String) {
@@ -132,6 +168,7 @@ final class AccountStore: ObservableObject {
 
     @discardableResult
     func remove(_ profile: AccountProfile) -> Bool {
+        guard !isSwitchingAccount else { return false }
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return false }
         let wasActive = profile.id == activeID
 
@@ -146,7 +183,8 @@ final class AccountStore: ObservableObject {
             let accountsDirectory = appSupport.appendingPathComponent("Accounts", isDirectory: true).standardizedFileURL
             let profileHome = profile.homeURL.standardizedFileURL
             if profileHome.deletingLastPathComponent() == accountsDirectory,
-               fileManager.fileExists(atPath: profileHome.path) {
+                fileManager.fileExists(atPath: profileHome.path)
+            {
                 try fileManager.removeItem(at: profileHome)
             }
 
@@ -168,7 +206,8 @@ final class AccountStore: ObservableObject {
         guard fileManager.fileExists(atPath: source.path) else { return }
         let id = UUID()
         let home = appSupport.appendingPathComponent("Accounts/\(id.uuidString)", isDirectory: true)
-        try fileManager.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fileManager.createDirectory(
+            at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try atomicCopy(from: source, to: home.appendingPathComponent("auth.json"))
         profiles = [AccountProfile(id: id, name: "Current account", codexHome: home.path)]
         activeID = id
@@ -176,7 +215,9 @@ final class AccountStore: ObservableObject {
     }
 
     private func atomicCopy(from source: URL, to destination: URL) throws {
-        try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try fileManager.createDirectory(
+            at: destination.deletingLastPathComponent(), withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(".auth-\(UUID().uuidString).tmp")
         try fileManager.copyItem(at: source, to: temporary)
         try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
@@ -243,7 +284,8 @@ final class AccountStore: ObservableObject {
     private func runRefresh(_ request: RefreshRequest) {
         guard !request.isEmpty else { return }
 
-        let refreshesExpandedData = request.contains(.codex) || request.contains(.cursorSummary)
+        let refreshesExpandedData =
+            request.contains(.codex) || request.contains(.cursorSummary) || request.contains(.claude)
         let refreshesActiveRateLimits = request.contains(.activeCodexRateLimits) && !request.contains(.codex)
 
         if request.contains(.codex) || refreshesActiveRateLimits {
@@ -253,7 +295,8 @@ final class AccountStore: ObservableObject {
         refreshInProgress = true
         isRefreshing = refreshesExpandedData
         let profilesToRefresh = request.contains(.codex) ? profiles : []
-        let activeProfile = refreshesActiveRateLimits
+        let activeProfile =
+            refreshesActiveRateLimits
             ? activeID.flatMap { id in profiles.first(where: { $0.id == id }) }
             : nil
         let executable = CodexAppServer.locateExecutable(customPath: customCodexPath)
@@ -268,7 +311,12 @@ final class AccountStore: ObservableObject {
                             for profile in profilesToRefresh {
                                 accountGroup.addTask {
                                     do {
-                                        return (profile.id, .success(try CodexAppServer.snapshot(codexHome: profile.homeURL, executable: executable)))
+                                        return (
+                                            profile.id,
+                                            .success(
+                                                try CodexAppServer.snapshot(
+                                                    codexHome: profile.homeURL, executable: executable))
+                                        )
                                     } catch {
                                         return (profile.id, .failure(error))
                                     }
@@ -286,7 +334,9 @@ final class AccountStore: ObservableObject {
                         do {
                             return .activeRateLimits(
                                 activeProfile.id,
-                                .success(try CodexAppServer.rateLimits(codexHome: activeProfile.homeURL, executable: executable))
+                                .success(
+                                    try CodexAppServer.rateLimits(
+                                        codexHome: activeProfile.homeURL, executable: executable))
                             )
                         } catch {
                             return .activeRateLimits(activeProfile.id, .failure(error))
@@ -297,15 +347,36 @@ final class AccountStore: ObservableObject {
                 if includeCursorSummary {
                     group.addTask {
                         do {
-                            return .cursor(.success(try await CursorUsageClient.snapshot(includeActivity: includeCursorActivity)), includeActivity: includeCursorActivity)
+                            return .cursor(
+                                .success(try await CursorUsageClient.snapshot(includeActivity: includeCursorActivity)),
+                                includeActivity: includeCursorActivity)
                         } catch {
                             return .cursor(.failure(error), includeActivity: includeCursorActivity)
                         }
                     }
                 }
 
+                if request.contains(.claude) {
+                    group.addTask {
+                        do { return .claude(.success(try ClaudeUsageClient.snapshot())) } catch {
+                            return .claude(.failure(error))
+                        }
+                    }
+                }
+
                 for await result in group {
                     switch result {
+                    case .claude(let result):
+                        await MainActor.run {
+                            switch result {
+                            case .success(let snapshot):
+                                self.claudeSnapshot = snapshot
+                                self.claudeError = nil
+                            case .failure(let error):
+                                self.claudeSnapshot = nil
+                                self.claudeError = error.localizedDescription
+                            }
+                        }
                     case .accounts(let results):
                         await MainActor.run {
                             for (id, result) in results {
@@ -317,9 +388,12 @@ final class AccountStore: ObservableObject {
                                     self.accountErrors[id] = CodexAppServer.userFacingMessage(for: error)
                                 }
                             }
-                            let allFailed = !results.isEmpty && results.values.allSatisfy { if case .failure = $0 { true } else { false } }
+                            let allFailed =
+                                !results.isEmpty
+                                && results.values.allSatisfy { if case .failure = $0 { true } else { false } }
                             if allFailed, self.snapshots.isEmpty,
-                               let first = results.values.first, case .failure(let error) = first {
+                                let first = results.values.first, case .failure(let error) = first
+                            {
                                 self.alertMessage = CodexAppServer.userFacingMessage(for: error)
                             }
                         }
@@ -378,7 +452,8 @@ final class AccountStore: ObservableObject {
     private func authNeedsSync(from source: URL, to destination: URL) -> Bool {
         guard fileManager.fileExists(atPath: destination.path) else { return true }
         guard let sourceAttributes = try? fileManager.attributesOfItem(atPath: source.path),
-              let destinationAttributes = try? fileManager.attributesOfItem(atPath: destination.path) else {
+            let destinationAttributes = try? fileManager.attributesOfItem(atPath: destination.path)
+        else {
             return true
         }
         let sourceSize = sourceAttributes[.size] as? NSNumber
@@ -392,39 +467,26 @@ final class AccountStore: ObservableObject {
     }
 
     private func restartCodexDesktop() {
-        let bundleIdentifier = "com.openai.codex"
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
-        NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).forEach { $0.terminate() }
-
-        Task { @MainActor in
-            for _ in 0..<20 {
-                if NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty { break }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-            guard NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty else {
-                alertMessage = "The account was switched, but Codex could not be restarted. Quit and reopen Codex to load it."
-                return
-            }
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
+        Task {
             do {
-                _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
-            } catch {
-                alertMessage = "The account was switched, but Codex could not be reopened: \(error.localizedDescription)"
-            }
+                let url = try await DesktopAppController.stopCodex()
+                try await DesktopAppController.open(url)
+            } catch { alertMessage = error.localizedDescription }
         }
     }
 
     private func load() {
         guard let data = try? Data(contentsOf: configURL),
-              let config = try? JSONDecoder().decode(AccountConfig.self, from: data) else { return }
+            let config = try? JSONDecoder().decode(AccountConfig.self, from: data)
+        else { return }
         profiles = config.profiles
         activeID = config.activeID
     }
 
     private func save() {
         do {
-            try fileManager.createDirectory(at: appSupport, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try fileManager.createDirectory(
+                at: appSupport, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let data = try JSONEncoder().encode(AccountConfig(profiles: profiles, activeID: activeID))
             try data.write(to: configURL, options: .atomic)
         } catch {
@@ -441,12 +503,14 @@ private struct AccountConfig: Codable {
 private enum RefreshResult {
     case accounts([UUID: Result<AccountSnapshot, Error>])
     case activeRateLimits(UUID, Result<RateLimitsResponse, Error>)
+    case claude(Result<ClaudeSnapshot, Error>)
     case cursor(Result<CursorSnapshot, Error>, includeActivity: Bool)
 }
 
 private struct RefreshRequest: OptionSet {
     let rawValue: Int
 
+    static let claude = RefreshRequest(rawValue: 1 << 4)
     static let codex = RefreshRequest(rawValue: 1 << 0)
     static let cursorSummary = RefreshRequest(rawValue: 1 << 1)
     static let cursorActivity = RefreshRequest(rawValue: 1 << 2)

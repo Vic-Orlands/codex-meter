@@ -11,7 +11,8 @@ struct CodexMeterApp: App {
             exit(0)
         }
         NSApplication.shared.applicationIconImage = AppIconRenderer.make()
-        NSApplication.shared.setActivationPolicy(UserDefaults.standard.bool(forKey: "showDockIcon") ? .regular : .accessory)
+        NSApplication.shared.setActivationPolicy(
+            UserDefaults.standard.bool(forKey: "showDockIcon") ? .regular : .accessory)
         LoginItemService.applyPreference()
     }
 

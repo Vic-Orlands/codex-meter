@@ -52,6 +52,7 @@ private struct MeterSymbolImage: View {
 private enum ProviderSelection: String, CaseIterable, Identifiable {
     case codex = "Codex"
     case cursor = "Cursor"
+    case claude = "Claude"
     var id: Self { self }
 }
 
@@ -80,12 +81,15 @@ struct MenuContentView: View {
                 if selectedID == nil { selectedID = id }
             }
             .onChange(of: provider) { _, newValue in
-                store.refreshExpandedData(showingCursor: newValue == .cursor)
+                store.refreshExpandedData(showingCursor: newValue == .cursor, showingClaude: newValue == .claude)
             }
-            .alert("Codex Meter", isPresented: Binding(
-                get: { store.alertMessage != nil },
-                set: { if !$0 { store.alertMessage = nil } }
-            )) {
+            .alert(
+                "Codex Meter",
+                isPresented: Binding(
+                    get: { store.alertMessage != nil },
+                    set: { if !$0 { store.alertMessage = nil } }
+                )
+            ) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(store.alertMessage ?? "")
@@ -107,15 +111,16 @@ struct MenuContentView: View {
                 }
                 Button("Cancel", role: .cancel) { removalCandidate = nil }
             } message: { profile in
-                Text(profile.id == store.activeID
-                    ? "Its saved sign-in will be deleted and Codex will be signed out of this account."
-                    : "Its saved sign-in will be deleted from Codex Meter.")
+                Text(
+                    profile.id == store.activeID
+                        ? "Its saved sign-in will be deleted and Codex will be signed out of this account."
+                        : "Its saved sign-in will be deleted from Codex Meter.")
             }
     }
 
     private func handleAppear() {
         selectedID = selectedID ?? store.activeID ?? store.profiles.first?.id
-        store.refreshExpandedData(showingCursor: provider == .cursor)
+        store.refreshExpandedData(showingCursor: provider == .cursor, showingClaude: provider == .claude)
         WindowTransparencyView.pinOpenWindows()
         DispatchQueue.main.async {
             WindowTransparencyView.pinOpenWindows()
@@ -133,10 +138,12 @@ struct MenuContentView: View {
             MeterInsetDivider()
             providerBody
                 .id(provider)
-                .transition(.asymmetric(
-                    insertion: .move(edge: providerTransitionForward ? .trailing : .leading).combined(with: .opacity),
-                    removal: .move(edge: providerTransitionForward ? .leading : .trailing).combined(with: .opacity)
-                ))
+                .transition(
+                    .asymmetric(
+                        insertion: .move(edge: providerTransitionForward ? .trailing : .leading).combined(
+                            with: .opacity),
+                        removal: .move(edge: providerTransitionForward ? .leading : .trailing).combined(with: .opacity)
+                    ))
         }
     }
 
@@ -162,6 +169,14 @@ struct MenuContentView: View {
                 }
                 .scrollContentBackground(.hidden)
             }
+        case .claude:
+            ScrollView(showsIndicators: false) {
+                ClaudeProviderView(
+                    snapshot: store.claudeSnapshot, error: store.claudeError, isRefreshing: store.isRefreshing
+                )
+                .padding(.horizontal, MeterPalette.panelInset + MeterPalette.contentInset)
+                .padding(.vertical, 12)
+            }
         case .cursor:
             ScrollView(showsIndicators: false) {
                 CursorProviderView(
@@ -184,7 +199,10 @@ struct MenuContentView: View {
                 Text("Codex Meter")
                     .font(.system(size: 13, weight: .semibold))
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    if let fetchedAt = provider == .codex ? selectedSnapshot?.fetchedAt : store.cursorSnapshot?.fetchedAt {
+                    if let fetchedAt = provider == .codex
+                        ? selectedSnapshot?.fetchedAt
+                        : (provider == .claude ? store.claudeSnapshot?.fetchedAt : store.cursorSnapshot?.fetchedAt)
+                    {
                         Text("Updated \(fetchedAt, style: .relative)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -197,7 +215,10 @@ struct MenuContentView: View {
             }
             Spacer(minLength: 8)
             HStack(spacing: 2) {
-                MeterToolbarButton(symbol: store.isRefreshing ? nil : "arrow.clockwise", help: "Refresh usage", disabled: store.isRefreshing) {
+                MeterToolbarButton(
+                    symbol: store.isRefreshing ? nil : "arrow.clockwise", help: "Refresh usage",
+                    disabled: store.isRefreshing
+                ) {
                     store.refreshAll(includeCursorActivity: provider == .cursor)
                 } label: {
                     if store.isRefreshing {
@@ -230,7 +251,9 @@ struct MenuContentView: View {
                     namespace: providerTabAnimation
                 ) {
                     guard provider != item else { return }
-                    providerTransitionForward = item == .cursor
+                    providerTransitionForward =
+                        (ProviderSelection.allCases.firstIndex(of: item) ?? 0)
+                        > (ProviderSelection.allCases.firstIndex(of: provider) ?? 0)
                     withAnimation(.easeInOut(duration: 0.2)) { provider = item }
                 }
             }
@@ -263,10 +286,14 @@ struct MenuContentView: View {
                             .contentShape(RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
                     }
                     .buttonStyle(MeterPressStyle())
-                    .meterSelectable(isSelected: isSelected, shape: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
+                    .meterSelectable(
+                        isSelected: isSelected,
+                        shape: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
                 }
 
-                Button { store.addAccount() } label: {
+                Button {
+                    store.addAccount()
+                } label: {
                     Image(systemName: "plus")
                         .font(.system(size: MeterPalette.iconSize, weight: .semibold))
                         .imageScale(.medium)
@@ -298,25 +325,27 @@ struct MenuContentView: View {
         let limits = snapshot?.rateLimits
 
         return VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: MeterPalette.iconTextGap) {
-                    ProviderProductIcon(product: .codex, size: MeterPalette.iconSize)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Text(snapshot?.email ?? "Waiting for account details")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer()
+            HStack(alignment: .center, spacing: MeterPalette.iconTextGap) {
+                ProviderProductIcon(product: .codex, size: MeterPalette.iconSize)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(snapshot?.email ?? "Waiting for account details")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer()
                 if let plan = snapshot?.planType {
                     Text(plan.uppercased())
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(MeterPalette.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(MeterPalette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
+                        .background(
+                            MeterPalette.accent.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
                 }
             }
 
@@ -331,9 +360,10 @@ struct MenuContentView: View {
             QuotaRail(title: "Weekly", window: limits?.secondary, dimmed: true)
 
             if store.activeID != profile.id {
-                MeterPrimaryButton(title: "Use this account") {
+                MeterPrimaryButton(title: store.isSwitchingAccount ? "Switching account…" : "Use this account") {
                     store.switchAccount(to: profile)
                 }
+                .disabled(store.isSwitchingAccount)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,7 +372,9 @@ struct MenuContentView: View {
     private var quickStats: some View {
         StatGrid(items: [
             .init(title: "Credits", value: creditLabel, symbol: "creditcard.fill"),
-            .init(title: "Lifetime", value: tokenLabel(selectedSnapshot?.usage?.lifetimeTokens), symbol: "chart.bar.doc.horizontal.fill"),
+            .init(
+                title: "Lifetime", value: tokenLabel(selectedSnapshot?.usage?.lifetimeTokens),
+                symbol: "chart.bar.doc.horizontal.fill"),
             .init(title: "Streak", value: streakLabel, symbol: "flame.fill"),
         ])
     }
@@ -442,6 +474,65 @@ private struct QuotaRail: View {
     }
 }
 
+private struct ClaudeProviderView: View {
+    let snapshot: ClaudeSnapshot?
+    let error: String?
+    let isRefreshing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: MeterPalette.iconTextGap) {
+                ProviderProductIcon(product: .claude, size: MeterPalette.iconSize)
+                Text("Claude").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Text("Desktop usage").font(.caption).foregroundStyle(.secondary)
+            }
+            if let snapshot {
+                CursorRail(title: "5-hour", percent: snapshot.fiveHourPercent)
+                CursorRail(title: "Weekly", percent: snapshot.weeklyPercent, dimmed: true)
+                if let percent = snapshot.sonnetPercent {
+                    CursorRail(title: "Sonnet weekly", percent: percent, dimmed: true)
+                }
+                if let percent = snapshot.opusPercent {
+                    CursorRail(title: "Opus weekly", percent: percent, dimmed: true)
+                }
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Recorded by Claude \(snapshot.recordedAt, style: .relative) ago")
+                        if context.date.timeIntervalSince(snapshot.recordedAt) > 3600 {
+                            Text("This reading may be out of date. Open Claude’s usage panel to update it.")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(error ?? (isRefreshing ? "Reading Claude usage…" : "Open Claude and sign in to see usage."))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(
+                "Reads the latest usage saved by the Claude desktop app. Reset times and token totals are not included in its local history."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            MeterMenuRow(title: "Open Claude", symbol: "arrow.up.forward.app") {
+                if let url = NSWorkspace.shared.urlForApplication(
+                    withBundleIdentifier: "com.anthropic.claudefordesktop")
+                {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            MeterMenuRow(title: "Usage settings", symbol: "chart.bar.fill") {
+                NSWorkspace.shared.open(URL(string: "https://claude.ai/settings/usage")!)
+            }
+        }
+    }
+}
+
 private struct CursorProviderView: View {
     let snapshot: CursorSnapshot?
     let error: String?
@@ -467,7 +558,9 @@ private struct CursorProviderView: View {
                             .foregroundStyle(MeterPalette.accent)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(MeterPalette.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
+                            .background(
+                                MeterPalette.accent.opacity(0.14),
+                                in: RoundedRectangle(cornerRadius: MeterPalette.chipRadius, style: .continuous))
                     }
                 }
 
@@ -501,7 +594,9 @@ private struct CursorProviderView: View {
             StatGrid(items: [
                 .init(title: "Tokens", value: compact(snapshot?.totalTokens), symbol: "chart.bar.doc.horizontal.fill"),
                 .init(title: "On demand", value: money(snapshot?.onDemandUsedCents), symbol: "bolt.fill"),
-                .init(title: "Plan left", value: "\(Int((100 - (snapshot?.planPercentUsed ?? 0)).rounded()))%", symbol: "gauge.with.needle.fill"),
+                .init(
+                    title: "Plan left", value: "\(Int((100 - (snapshot?.planPercentUsed ?? 0)).rounded()))%",
+                    symbol: "gauge.with.needle.fill"),
             ])
 
             TokenActivityCard(dailyUsage: snapshot?.dailyUsage ?? [])
@@ -686,7 +781,9 @@ private struct TokenActivityCard: View {
 
             HStack {
                 ForEach(monthLabels.indices, id: \.self) { index in
-                    Text(monthLabels[index]).frame(maxWidth: .infinity, alignment: index == 0 ? .leading : (index == monthLabels.count - 1 ? .trailing : .center))
+                    Text(monthLabels[index]).frame(
+                        maxWidth: .infinity,
+                        alignment: index == 0 ? .leading : (index == monthLabels.count - 1 ? .trailing : .center))
                 }
             }
             .font(.caption2)
@@ -722,13 +819,18 @@ private struct TokenActivityCard: View {
             }
         case .cumulative:
             var total = 0
-            return dailyValues.map { total += $0; return total }
+            return dailyValues.map {
+                total += $0
+                return total
+            }
         }
     }
 
     private var activitySubtitle: String {
         let recordedDays = dailyValues.filter { $0 > 0 }.count
-        return recordedDays == 0 ? "Waiting for daily usage history" : "\(recordedDays) active day\(recordedDays == 1 ? "" : "s") in this view"
+        return recordedDays == 0
+            ? "Waiting for daily usage history"
+            : "\(recordedDays) active day\(recordedDays == 1 ? "" : "s") in this view"
     }
 
     private var monthLabels: [String] {
@@ -775,8 +877,10 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section("Privacy") {
-                Text("OAuth and usage requests are handled by the official Codex CLI. Codex Meter never parses auth.json; switching uses an atomic local file copy with 0600 permissions.")
-                    .font(.callout)
+                Text(
+                    "OAuth and usage requests are handled by the official Codex CLI. Codex Meter never parses auth.json; switching uses an atomic local file copy with 0600 permissions."
+                )
+                .font(.callout)
             }
         }
         .formStyle(.grouped)
@@ -996,7 +1100,9 @@ private struct ProviderTab: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: MeterPalette.iconTextGap) {
-                ProviderProductIcon(product: item == .codex ? .codex : .cursor, size: MeterPalette.iconSize)
+                ProviderProductIcon(
+                    product: item == .codex ? .codex : (item == .claude ? .claude : .cursor),
+                    size: MeterPalette.iconSize)
                 Text(item.rawValue)
                     .font(.system(size: 12, weight: .medium))
             }
@@ -1038,7 +1144,10 @@ private struct MeterSelectable<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                shape.fill(isSelected ? MeterPalette.chipSelectedFill : (hovering ? MeterPalette.chipHoverFill : MeterPalette.chipIdleFill))
+                shape.fill(
+                    isSelected
+                        ? MeterPalette.chipSelectedFill
+                        : (hovering ? MeterPalette.chipHoverFill : MeterPalette.chipIdleFill))
             }
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.14), value: hovering)
@@ -1117,7 +1226,10 @@ private struct MeterToolbarButton<Label: View>: View {
     let action: () -> Void
     @ViewBuilder var label: () -> Label
 
-    init(symbol: String?, help: String, disabled: Bool = false, action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Label) {
+    init(
+        symbol: String?, help: String, disabled: Bool = false, action: @escaping () -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
         self.symbol = symbol
         self.help = help
         self.disabled = disabled
@@ -1133,8 +1245,8 @@ private struct MeterToolbarButton<Label: View>: View {
     }
 }
 
-private extension MeterToolbarButton where Label == Image {
-    init(symbol: String, help: String, disabled: Bool = false, action: @escaping () -> Void) {
+extension MeterToolbarButton where Label == Image {
+    fileprivate init(symbol: String, help: String, disabled: Bool = false, action: @escaping () -> Void) {
         self.init(symbol: symbol, help: help, disabled: disabled, action: action) {
             Image(systemName: symbol)
         }
@@ -1162,16 +1274,19 @@ private struct MeterToolbarChrome: ViewModifier {
     }
 }
 
-private extension View {
-    func meterToolbarChrome() -> some View {
+extension View {
+    fileprivate func meterToolbarChrome() -> some View {
         modifier(MeterToolbarChrome())
     }
 
-    func meterSelectable(isSelected: Bool) -> some View {
-        modifier(MeterSelectable(isSelected: isSelected, shape: RoundedRectangle(cornerRadius: MeterPalette.rowRadius, style: .continuous)))
+    fileprivate func meterSelectable(isSelected: Bool) -> some View {
+        modifier(
+            MeterSelectable(
+                isSelected: isSelected,
+                shape: RoundedRectangle(cornerRadius: MeterPalette.rowRadius, style: .continuous)))
     }
 
-    func meterSelectable<S: Shape>(isSelected: Bool, shape: S) -> some View {
+    fileprivate func meterSelectable<S: Shape>(isSelected: Bool, shape: S) -> some View {
         modifier(MeterSelectable(isSelected: isSelected, shape: shape))
     }
 }

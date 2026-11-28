@@ -116,12 +116,13 @@ enum CursorUsageClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("https://cursor.com", forHTTPHeaderField: "Origin")
             request.setValue(cookie, forHTTPHeaderField: "Cookie")
-            request.httpBody = try JSONEncoder().encode(CursorUsageEventsRequest(
-                page: page,
-                pageSize: 1000,
-                startDate: String(Int64(start.timeIntervalSince1970 * 1000)),
-                endDate: String(Int64(Date().timeIntervalSince1970 * 1000))
-            ))
+            request.httpBody = try JSONEncoder().encode(
+                CursorUsageEventsRequest(
+                    page: page,
+                    pageSize: 1000,
+                    startDate: String(Int64(start.timeIntervalSince1970 * 1000)),
+                    endDate: String(Int64(Date().timeIntervalSince1970 * 1000))
+                ))
 
             let (data, response) = try await session.data(for: request)
             guard let response = response as? HTTPURLResponse, response.statusCode == 200 else {
@@ -188,11 +189,15 @@ private struct CursorTokenStore {
         sqlite3_busy_timeout(database, 500)
 
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1", -1, &statement, nil) == SQLITE_OK else {
+        guard
+            sqlite3_prepare_v2(database, "SELECT value FROM ItemTable WHERE key = ? LIMIT 1", -1, &statement, nil)
+                == SQLITE_OK
+        else {
             throw CursorProviderError.database("Could not prepare the read-only query")
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, "cursorAuth/accessToken", -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        sqlite3_bind_text(
+            statement, 1, "cursorAuth/accessToken", -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         guard sqlite3_step(statement) == SQLITE_ROW, let raw = sqlite3_column_text(statement, 0) else {
             throw CursorProviderError.signedOut
         }
@@ -213,11 +218,12 @@ private struct CursorIdentity {
         var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
         guard let data = Data(base64Encoded: payload),
-              let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let subject = object["sub"] as? String,
-              let expiration = object["exp"] as? NSNumber,
-              let userID = subject.split(separator: "|").last.map(String.init),
-              !userID.isEmpty else {
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let subject = object["sub"] as? String,
+            let expiration = object["exp"] as? NSNumber,
+            let userID = subject.split(separator: "|").last.map(String.init),
+            !userID.isEmpty
+        else {
             throw CursorProviderError.signedOut
         }
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))

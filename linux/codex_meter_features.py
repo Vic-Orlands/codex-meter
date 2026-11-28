@@ -37,8 +37,12 @@ class AppServer:
         self.next_id = 1
         Path(codex_home).mkdir(mode=0o700, parents=True, exist_ok=True)
         self.process = subprocess.Popen(
-            [executable, "app-server", "--stdio"], stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
+            [executable, "app-server", "--stdio"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
             env=environment,
         )
 
@@ -88,12 +92,17 @@ class AppServer:
             return message.get("result")
 
     def initialize(self):
-        self.request("initialize", {
-            "clientInfo": {
-                "name": "codex-meter-linux", "title": "Codex Meter", "version": "0.2.0"
+        self.request(
+            "initialize",
+            {
+                "clientInfo": {
+                    "name": "codex-meter-linux",
+                    "title": "Codex Meter",
+                    "version": "0.2.0",
+                },
+                "capabilities": {"experimentalApi": True},
             },
-            "capabilities": {"experimentalApi": True},
-        })
+        )
         self.send({"method": "initialized", "params": {}})
 
     def wait_for_login(self, login_id):
@@ -125,9 +134,7 @@ def codex_executable():
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
 
-    raise RuntimeError(
-        "Codex CLI was not found. Install Codex or set CODEX_METER_CODEX_PATH."
-    )
+    raise RuntimeError("Codex CLI was not found. Install Codex or set CODEX_METER_CODEX_PATH.")
 
 
 def fetch_codex(codex_home):
@@ -151,9 +158,12 @@ def login_codex(codex_home, on_url):
     server = AppServer(codex_executable(), codex_home, timeout=300)
     try:
         server.initialize()
-        response = server.request("account/login/start", {
-            "type": "chatgpt", "codexStreamlinedLogin": True
-        }) or {}
+        response = (
+            server.request(
+                "account/login/start", {"type": "chatgpt", "codexStreamlinedLogin": True}
+            )
+            or {}
+        )
         url = response.get("authUrl") or response.get("verificationUrl")
         login_id = response.get("loginId")
         if not url or not login_id:
@@ -194,9 +204,9 @@ class AccountStore:
     def save(self):
         CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary = CONFIG_FILE.with_suffix(".tmp")
-        temporary.write_text(json.dumps({
-            "profiles": self.profiles, "activeID": self.active_id
-        }, indent=2))
+        temporary.write_text(
+            json.dumps({"profiles": self.profiles, "activeID": self.active_id}, indent=2)
+        )
         temporary.chmod(0o600)
         os.replace(temporary, CONFIG_FILE)
 
@@ -204,9 +214,7 @@ class AccountStore:
         profile_id = str(uuid.uuid4())
         home = ACCOUNTS_DIR / profile_id
         atomic_copy(LIVE_CODEX_HOME / "auth.json", home / "auth.json")
-        self.profiles.append({
-            "id": profile_id, "name": "Current account", "codexHome": str(home)
-        })
+        self.profiles.append({"id": profile_id, "name": "Current account", "codexHome": str(home)})
         self.active_id = profile_id
         self.save()
 
@@ -305,8 +313,7 @@ def restart_codex_desktop(timeout=5):
     deadline = time.monotonic() + timeout
     while process_ids and time.monotonic() < deadline:
         process_ids = [
-            process_id for process_id in process_ids
-            if Path(f"/proc/{process_id}").exists()
+            process_id for process_id in process_ids if Path(f"/proc/{process_id}").exists()
         ]
         if process_ids:
             time.sleep(0.1)
@@ -316,7 +323,9 @@ def restart_codex_desktop(timeout=5):
         )
 
     subprocess.Popen(
-        [launcher, "chatgpt"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        [launcher, "chatgpt"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
 
@@ -400,9 +409,9 @@ def fetch_cursor(include_activity=True):
     percent = plan.get("totalPercentUsed")
     if percent is None:
         percent = used / limit * 100 if limit else 0
-    activity = fetch_cursor_activity(cookie) if include_activity else {
-        "totalTokens": 0, "dailyUsage": []
-    }
+    activity = (
+        fetch_cursor_activity(cookie) if include_activity else {"totalTokens": 0, "dailyUsage": []}
+    )
     return {
         "email": user.get("email") or token_email,
         "membershipType": summary.get("membershipType"),
@@ -424,12 +433,15 @@ def fetch_cursor_activity(cookie):
     events = []
     for page in range(1, 21):
         result = cursor_request(
-            "/api/dashboard/get-filtered-usage-events", cookie,
+            "/api/dashboard/get-filtered-usage-events",
+            cookie,
             {
-                "page": page, "pageSize": 1000,
+                "page": page,
+                "pageSize": 1000,
                 "startDate": str(int(start.timestamp() * 1000)),
                 "endDate": str(int(time.time() * 1000)),
-            }, timeout=30,
+            },
+            timeout=30,
         )
         batch = result.get("usageEventsDisplay") or []
         events.extend(batch)
@@ -438,9 +450,10 @@ def fetch_cursor_activity(cookie):
     daily, total = {}, 0
     for event in events:
         usage = event.get("tokenUsage") or {}
-        tokens = sum(max(0, number(usage.get(key))) for key in (
-            "inputTokens", "outputTokens", "cacheWriteTokens", "cacheReadTokens"
-        ))
+        tokens = sum(
+            max(0, number(usage.get(key)))
+            for key in ("inputTokens", "outputTokens", "cacheWriteTokens", "cacheReadTokens")
+        )
         timestamp = number(event.get("timestamp"))
         if tokens and timestamp:
             day = datetime.fromtimestamp(timestamp / 1000).strftime("%Y-%m-%d")
@@ -448,9 +461,7 @@ def fetch_cursor_activity(cookie):
             total += tokens
     return {
         "totalTokens": total,
-        "dailyUsage": [
-            {"startDate": day, "tokens": daily[day]} for day in sorted(daily)
-        ],
+        "dailyUsage": [{"startDate": day, "tokens": daily[day]} for day in sorted(daily)],
     }
 
 

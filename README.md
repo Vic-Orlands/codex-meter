@@ -1,6 +1,6 @@
 # Codex Meter
 
-Codex Meter keeps Codex and Cursor limits visible without handing credentials to an authentication library.
+Codex Meter keeps Codex, Cursor, and Claude limits visible without handing credentials to an authentication library.
 
 ![Codex Meter menu-bar interface](docs/images/codex-meter-preview.png)
 
@@ -20,6 +20,7 @@ Codex Meter brings the essential details from Codex and Cursor into a polished m
 - Shows the current 5-hour and weekly Codex limits, remaining percentages, and reset times.
 - Displays available credits, lifetime token usage, and activity streaks.
 - Keeps multiple Codex accounts organised and switches the desktop app to the selected account.
+- Shows Claude desktop’s most recently recorded five-hour, weekly, and model-specific usage percentages.
 - Shows Cursor plan usage, on-demand spending, token totals, and billing-cycle timing.
 - Presents token activity in a clear 16-week heatmap with daily, weekly, and cumulative views.
 - Refreshes the active Codex percentage in the menu bar every minute and loads the fuller usage details when opened.
@@ -44,6 +45,7 @@ Requirements:
 - macOS 14 or newer
 - The official Codex CLI installed and signed in
 - Cursor installed and signed in for Cursor usage
+- Claude desktop installed and signed in for Claude usage (open its usage panel to populate local history)
 
 ### Command line on macOS or Linux
 
@@ -97,6 +99,10 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
 - No analytics, telemetry, or remote database.
 
 Cursor support opens Cursor's VS Code-style state database read-only and uses its existing short-lived access token only in memory with an ephemeral URL session. The token is never refreshed, printed, copied, or persisted. Cursor usage comes from Cursor's signed-in dashboard endpoints, which are not a documented public API and may need maintenance if Cursor changes them.
+
+Claude support reads only `~/Library/Application Support/Claude/plan-usage-history.json`, including history formats 1 and 2. It does not access Claude cookies, Keychain, or tokens, and makes no Claude network requests. Readings are snapshots saved by Claude, not live polling of its API; the UI shows their recorded time and flags readings older than an hour. Reset times and token totals are not present in this file. Claude may change this private file format.
+
+Account switching waits for Codex to exit before replacing credentials, allows 15 seconds for a graceful quit, and force-quits a stuck process before reopening the original app bundle. Finish active work before switching accounts.
 
 ## Build locally
 

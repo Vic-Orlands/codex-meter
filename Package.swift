@@ -16,7 +16,7 @@ let package = Package(
                 .linkedFramework("ServiceManagement"),
             ]
         ),
-        .testTarget(name: "CodexMeterTests", dependencies: ["CodexMeter"])
+        .testTarget(name: "CodexMeterTests", dependencies: ["CodexMeter"]),
     ],
     swiftLanguageModes: [.v5]
 )

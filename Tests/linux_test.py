@@ -63,9 +63,19 @@ class LinuxProviderTests(unittest.TestCase):
     def test_decodes_cursor_identity(self):
         import base64
 
-        payload = base64.urlsafe_b64encode(json.dumps({
-            "sub": "auth0|user-123", "email": "dev@example.com", "exp": time.time() + 3600,
-        }).encode()).decode().rstrip("=")
+        payload = (
+            base64.urlsafe_b64encode(
+                json.dumps(
+                    {
+                        "sub": "auth0|user-123",
+                        "email": "dev@example.com",
+                        "exp": time.time() + 3600,
+                    }
+                ).encode()
+            )
+            .decode()
+            .rstrip("=")
+        )
         user_id, email = features.decode_cursor_identity(f"header.{payload}.signature")
         self.assertEqual(user_id, "user-123")
         self.assertEqual(email, "dev@example.com")
@@ -110,9 +120,11 @@ class LinuxProviderTests(unittest.TestCase):
 
     def test_restarts_codex_desktop_with_registered_launcher(self):
         process_result = mock.Mock(stdout="")
-        with mock.patch.object(features.shutil, "which", return_value="/usr/bin/gtk-launch"), \
-             mock.patch.object(features.subprocess, "run", return_value=process_result) as run, \
-             mock.patch.object(features.subprocess, "Popen") as popen:
+        with (
+            mock.patch.object(features.shutil, "which", return_value="/usr/bin/gtk-launch"),
+            mock.patch.object(features.subprocess, "run", return_value=process_result) as run,
+            mock.patch.object(features.subprocess, "Popen") as popen,
+        ):
             features.restart_codex_desktop()
 
         run.assert_called_once_with(
@@ -133,10 +145,13 @@ class LinuxProviderTests(unittest.TestCase):
     def test_finds_codex_outside_desktop_path(self):
         executable = Path(self.temporary.name) / "bundled-codex"
         executable.touch(mode=0o755)
-        with mock.patch.dict(features.os.environ, {}, clear=True), mock.patch.object(
-            features.shutil, "which", return_value=None
-        ), mock.patch.object(features, "CODEX_FALLBACK_PATHS", (executable,)):
+        with (
+            mock.patch.dict(features.os.environ, {}, clear=True),
+            mock.patch.object(features.shutil, "which", return_value=None),
+            mock.patch.object(features, "CODEX_FALLBACK_PATHS", (executable,)),
+        ):
             self.assertEqual(features.codex_executable(), str(executable))
+
 
 if __name__ == "__main__":
     unittest.main()

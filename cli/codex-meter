@@ -62,14 +62,20 @@ class AppServer:
                 if optional:
                     return None
                 error = message["error"]
-                raise RuntimeError(error.get("message", str(error)) if isinstance(error, dict) else str(error))
+                raise RuntimeError(
+                    error.get("message", str(error)) if isinstance(error, dict) else str(error)
+                )
             return message.get("result")
 
     def initialize(self):
         self.request(
             "initialize",
             {
-                "clientInfo": {"name": "codex-meter-cli", "title": "Codex Meter CLI", "version": "0.1.0"},
+                "clientInfo": {
+                    "name": "codex-meter-cli",
+                    "title": "Codex Meter CLI",
+                    "version": "0.1.0",
+                },
                 "capabilities": {"experimentalApi": True},
             },
         )
@@ -134,7 +140,9 @@ def render(data):
     if credits.get("unlimited"):
         credit_text = "Unlimited"
     else:
-        credit_text = credits.get("balance") or ("Available" if credits.get("hasCredits") else "None")
+        credit_text = credits.get("balance") or (
+            "Available" if credits.get("hasCredits") else "None"
+        )
     lines.append(f"Credits   {credit_text}")
     if usage.get("lifetimeTokens") is not None:
         lines.append(f"Tokens    {int(usage['lifetimeTokens']):,} lifetime")
@@ -146,7 +154,9 @@ def parse_args():
     parser.add_argument("--json", action="store_true", help="print the raw usage snapshot as JSON")
     parser.add_argument("--watch", type=float, metavar="SECONDS", help="refresh continuously")
     parser.add_argument("--codex", help="path to the Codex executable")
-    parser.add_argument("--codex-home", default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+    parser.add_argument(
+        "--codex-home", default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
+    )
     parser.add_argument("--timeout", type=float, default=20)
     return parser.parse_args()
 

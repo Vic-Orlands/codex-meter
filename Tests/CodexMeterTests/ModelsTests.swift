@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+
 @testable import CodexMeter
 
 final class ModelsTests: XCTestCase {
@@ -36,7 +37,9 @@ final class ModelsTests: XCTestCase {
         XCTAssertEqual(store.activeID, secondID)
         XCTAssertEqual(try Data(contentsOf: live.appendingPathComponent("auth.json")), Data("second-stored".utf8))
         XCTAssertEqual(try Data(contentsOf: firstHome.appendingPathComponent("auth.json")), Data("first-live".utf8))
-        let permissions = try FileManager.default.attributesOfItem(atPath: live.appendingPathComponent("auth.json").path)[.posixPermissions] as? NSNumber
+        let permissions =
+            try FileManager.default.attributesOfItem(atPath: live.appendingPathComponent("auth.json").path)[
+                .posixPermissions] as? NSNumber
         XCTAssertEqual(permissions?.intValue, 0o600)
     }
 
@@ -65,7 +68,9 @@ final class ModelsTests: XCTestCase {
         XCTAssertNil(store.activeID)
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: live.appendingPathComponent("auth.json").path))
-        XCTAssertTrue(AccountStore(appSupport: support, liveCodexHome: live, restartsCodexDesktopOnSwitch: false).profiles.isEmpty)
+        XCTAssertTrue(
+            AccountStore(appSupport: support, liveCodexHome: live, restartsCodexDesktopOnSwitch: false).profiles.isEmpty
+        )
     }
 
     @MainActor
@@ -101,7 +106,9 @@ final class ModelsTests: XCTestCase {
     }
 
     func testDecodesRateLimits() throws {
-        let data = Data(#"{"rateLimits":{"primary":{"usedPercent":37,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":12,"windowDurationMins":10080,"resetsAt":1900100000},"credits":{"hasCredits":true,"unlimited":false,"balance":"12.50"},"individualLimit":null,"planType":"plus"},"rateLimitResetCredits":{"availableCount":2}}"#.utf8)
+        let data = Data(
+            #"{"rateLimits":{"primary":{"usedPercent":37,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":12,"windowDurationMins":10080,"resetsAt":1900100000},"credits":{"hasCredits":true,"unlimited":false,"balance":"12.50"},"individualLimit":null,"planType":"plus"},"rateLimitResetCredits":{"availableCount":2}}"#
+                .utf8)
         let response = try JSONDecoder().decode(RateLimitsResponse.self, from: data)
         XCTAssertEqual(response.rateLimits.primary?.remainingPercent, 63)
         XCTAssertEqual(response.rateLimits.secondary?.remainingPercent, 88)
@@ -110,13 +117,17 @@ final class ModelsTests: XCTestCase {
     }
 
     func testApplyingRateLimitsPreservesExpandedSnapshotData() throws {
-        let data = Data(#"{"rateLimits":{"primary":{"usedPercent":41,"windowDurationMins":300,"resetsAt":1900000000},"secondary":null,"credits":null,"individualLimit":null,"planType":"plus"},"rateLimitResetCredits":{"availableCount":3}}"#.utf8)
+        let data = Data(
+            #"{"rateLimits":{"primary":{"usedPercent":41,"windowDurationMins":300,"resetsAt":1900000000},"secondary":null,"credits":null,"individualLimit":null,"planType":"plus"},"rateLimitResetCredits":{"availableCount":3}}"#
+                .utf8)
         let response = try JSONDecoder().decode(RateLimitsResponse.self, from: data)
         let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
         var snapshot = AccountSnapshot(
             email: "person@example.com",
             planType: "plus",
-            usage: UsageSummary(lifetimeTokens: 12_000, currentStreakDays: 3, longestStreakDays: nil, peakDailyTokens: nil, longestRunningTurnSec: nil),
+            usage: UsageSummary(
+                lifetimeTokens: 12_000, currentStreakDays: 3, longestStreakDays: nil, peakDailyTokens: nil,
+                longestRunningTurnSec: nil),
             dailyUsage: [DailyUsageBucket(startDate: "2026-08-27", tokens: 4_200)],
             fetchedAt: fetchedAt
         )
@@ -132,7 +143,9 @@ final class ModelsTests: XCTestCase {
     }
 
     func testDecodesDailyActivity() throws {
-        let data = Data(#"{"summary":{"lifetimeTokens":12000,"currentStreakDays":3},"dailyUsageBuckets":[{"startDate":"2026-08-27","tokens":4200}]}"#.utf8)
+        let data = Data(
+            #"{"summary":{"lifetimeTokens":12000,"currentStreakDays":3},"dailyUsageBuckets":[{"startDate":"2026-08-27","tokens":4200}]}"#
+                .utf8)
         let response = try JSONDecoder().decode(UsageResponse.self, from: data)
         XCTAssertEqual(response.summary.currentStreakDays, 3)
         XCTAssertEqual(response.dailyUsageBuckets?.first?.tokens, 4200)
@@ -148,11 +161,16 @@ final class ModelsTests: XCTestCase {
             LoginItemService.standardizedPath(for: URL(fileURLWithPath: "/Applications/Missing Codex Meter.app/")),
             "/Applications/Missing Codex Meter.app"
         )
-        XCTAssertTrue(LoginItemService.isRunningFromInstalledApp(bundleURL: URL(fileURLWithPath: "/Applications/Codex Meter.app")))
-        XCTAssertTrue(LoginItemService.isRunningFromInstalledApp(bundleURL: URL(fileURLWithPath: "/Applications/Codex Meter.app/")))
-        XCTAssertFalse(LoginItemService.isRunningFromInstalledApp(
-            bundleURL: URL(fileURLWithPath: "/Users/me/Desktop/private/CodexMeter/dist/Codex Meter.app")
-        ))
+        XCTAssertTrue(
+            LoginItemService.isRunningFromInstalledApp(bundleURL: URL(fileURLWithPath: "/Applications/Codex Meter.app"))
+        )
+        XCTAssertTrue(
+            LoginItemService.isRunningFromInstalledApp(
+                bundleURL: URL(fileURLWithPath: "/Applications/Codex Meter.app/")))
+        XCTAssertFalse(
+            LoginItemService.isRunningFromInstalledApp(
+                bundleURL: URL(fileURLWithPath: "/Users/me/Desktop/private/CodexMeter/dist/Codex Meter.app")
+            ))
     }
 
     func testSingleInstanceIgnoresTheCurrentProcess() {
@@ -172,12 +190,15 @@ final class ModelsTests: XCTestCase {
     }
 
     func testTransportErrorsUseANetworkFacingMessage() {
-        let message = CodexAppServer.userFacingMessage(for: CodexMeterError.server(
-            "failed to fetch codex rate limits: error sending request for url (https://chatgpt.com/backend-api/wham/usage)"
-        ))
+        let message = CodexAppServer.userFacingMessage(
+            for: CodexMeterError.server(
+                "failed to fetch codex rate limits: error sending request for url (https://chatgpt.com/backend-api/wham/usage)"
+            ))
         XCTAssertTrue(message.contains("ChatGPT usage"))
         XCTAssertTrue(message.contains("proxy") || message.contains("VPN"))
-        XCTAssertEqual(CodexAppServer.userFacingMessage(for: CodexMeterError.signedOut), CodexMeterError.signedOut.localizedDescription)
+        XCTAssertEqual(
+            CodexAppServer.userFacingMessage(for: CodexMeterError.signedOut),
+            CodexMeterError.signedOut.localizedDescription)
     }
 
     func testAugmentedPathIncludesHomebrewAndExecutableDirectory() {
@@ -190,7 +211,9 @@ final class ModelsTests: XCTestCase {
 
     func testMergeProxyDoesNotOverrideExistingValues() {
         var environment = ["HTTPS_PROXY": "http://127.0.0.1:9"]
-        CodexLaunchEnvironment.merge(proxyVariables: ["HTTPS_PROXY": "http://example:8080", "HTTP_PROXY": "http://example:8080"], into: &environment)
+        CodexLaunchEnvironment.merge(
+            proxyVariables: ["HTTPS_PROXY": "http://example:8080", "HTTP_PROXY": "http://example:8080"],
+            into: &environment)
         XCTAssertEqual(environment["HTTPS_PROXY"], "http://127.0.0.1:9")
         XCTAssertEqual(environment["HTTP_PROXY"], "http://example:8080")
     }
@@ -199,8 +222,10 @@ final class ModelsTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let wrapper = root.appendingPathComponent("bin/codex.js")
         let native = root.appendingPathComponent("vendor/\(CodexLaunchEnvironment.currentTriple())/bin/codex")
-        try FileManager.default.createDirectory(at: wrapper.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: native.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: wrapper.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: native.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("#!/usr/bin/env node\n".utf8).write(to: wrapper)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wrapper.path)
         try Data("native".utf8).write(to: native)
